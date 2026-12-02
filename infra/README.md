@@ -8,18 +8,25 @@ The public ALB forwards traffic to Petclinic on port 8080. Set an existing ACM c
 - Use an existing Petclinic AMI owned by that account. Set `petclinic_ami_name` and `instance_type` if you use a different image or architecture. The AMI must have cloud-init, Python 3.8 or later, AWS CLI v2, SSM Agent, and the `petclinic.service` unit. The service should run the JAR at `/opt/petclinic/app.jar` so the existing deployment script can replace it.
 - Use an existing private, versioned S3 state bucket. The Terraform execution role needs access to the state object and its `.tflock` companion. Use a separate state key per environment.
 
-Run from the repository root, substituting the state bucket and its actual region.
+Run from the repository root with the state bucket and key in [backend.tf](backend.tf). The Petclinic workflow uses the same state at `s3://terraform-backend-mohit/petclinic/terraform.tfstate`.
 
 ```sh
-terraform -chdir=infra init -reconfigure \
-  -backend-config="bucket=YOUR_STATE_BUCKET" \
-  -backend-config="region=YOUR_STATE_BUCKET_REGION" \
-  -backend-config="key=petclinic/dev/terraform.tfstate"
+terraform -chdir=infra init -input=false -lockfile=readonly
 terraform -chdir=infra validate
 terraform -chdir=infra plan
 ```
 
-If you already have local state for these resources, use `init -migrate-state` in place of `-reconfigure` to move that state to the selected S3 key.
+If you already have local state for these resources, use `terraform -chdir=infra init -migrate-state` to move that state to the S3 key before planning.
+
+## Run the GitHub Actions infrastructure workflow
+
+[Petclinic Terraform](../.github/workflows/terraform-petclinic.yml) calls the Enterprise Mobility Terraform workflow at a pinned commit. It checks out this repository and runs Terraform from `infra/` on `main`.
+
+1. Create the `petclinic` and `petclinic-apply` GitHub environments. Restrict `petclinic-apply` to `main` and set required reviewers before using it.
+2. Add an `AWS_ROLE_ARN` configuration variable to each GitHub environment. Scope the plan role to infrastructure reads, state reads and locking, and writing saved plans. Scope the apply role to the resources it manages, reading saved plans, and reading, writing, and locking state. Limit S3 access to listing the relevant bucket prefixes and accessing the state object, its `.tflock` key, and the private `pipeline-plans/petclinic/` prefix in the backend bucket.
+3. Trust the GitHub OIDC provider with `aud` set to `sts.amazonaws.com` and a `sub` matching the caller repository and that role's environment. For GitHub's default immutable subject format, the two subjects are `repo:mreddi8997@222082449/Application-enterprise@1444684641:environment:petclinic` and `repo:mreddi8997@222082449/Application-enterprise@1444684641:environment:petclinic-apply`.
+4. Set optional Terraform values in the `TERRAFORM_TFVARS_JSON` configuration variable in the `petclinic` GitHub environment. For an S3-based application deployment, use `{"release_bucket_name":"petclinic-431445718171-us-east-2-an"}` if you plan to reuse the existing Petclinic release bucket. Add `route53_alias` or `alb_certificate_arn` there if Terraform should manage DNS or HTTPS for this deployment. Keep database credentials in Secrets Manager.
+5. Run **Actions → Petclinic Terraform → Run workflow** with **apply** unchecked for the first plan. To deploy, run the workflow with **apply** checked, review that run's plan, and approve `petclinic-apply`. The apply job verifies the S3 plan checksum and applies the saved plan from that run.
 
 ## Initialize PostgreSQL and deploy
 
