@@ -1,0 +1,24 @@
+name: Petclinic Terraform
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Apply after reviewing the plan and approving petclinic-apply?
+        required: true
+        type: boolean
+        default: false
+
+jobs:
+  deploy:
+    permissions:
+      contents: read
+      id-token: write
+    uses: mreddi8997/Enterprise-Mobility-Request-Portal/.github/workflows/terraform-dev-deploy.yml@f00bbf5672f0a3d5e3e06a7e46b5c3747d9015db
+    with:
+      apply: ${{ inputs.apply }}
+      working_directory: infra
+      environment: petclinic
+      aws_region: us-east-2
+      aws_account_id: "431445718171"
+      plan_s3_prefix: s3://terraform-backend-mohit/pipeline-plans/petclinic
