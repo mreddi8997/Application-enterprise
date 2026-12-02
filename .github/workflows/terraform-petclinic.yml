@@ -21,4 +21,4 @@ jobs:
       environment: petclinic
       aws_region: us-east-2
       aws_account_id: "431445718171"
-      plan_s3_prefix: s3://terraform-backend-mohit/pipeline-plans/petclinic
+      plan_s3_prefix: s3://terraform-backend-mohit/pipeline-plans-petclinic/petclinic
