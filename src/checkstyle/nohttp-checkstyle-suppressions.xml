@@ -8,4 +8,7 @@
 	<suppress files="build[\\/].*" checks=".*"/>
 	<suppress files="target[\\/].*" checks=".*"/>
 	<suppress files=".+\.(jar|git|ico|p12|gif|jks|jpg|svg|log)" checks="NoHttp"/>
+	<!-- The AWS IMDSv2 endpoint is link-local HTTP. -->
+	<suppress files="infra[\\/]modules[\\/]ASG[\\/]petclinic-bootstrap[.]sh$" checks="NoHttp"
+	          message="http[:]//169[.]254[.]169[.]254/latest'"/>
 </suppressions>
