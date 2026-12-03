@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: mreddi8997/Enterprise-Mobility-Request-Portal/.github/workflows/terraform-dev-deploy.yml@911b46f53a7f91317b43971eb8fc113926336688
+    uses: mreddi8997/Enterprise-Mobility-Request-Portal/.github/workflows/terraform-dev-deploy.yml@b99b1dcf37c0614530baed7201bae88ffb4484a8
     with:
       apply: ${{ inputs.apply }}
       working_directory: infra
@@ -22,3 +22,4 @@ jobs:
       aws_region: us-east-2
       aws_account_id: "431445718171"
       plan_s3_prefix: s3://terraform-backend-mohit/pipeline-plans-petclinic/petclinic
+      save_plan_json: true
