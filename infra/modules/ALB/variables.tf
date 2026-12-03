@@ -71,7 +71,7 @@ variable "alb_listener_rule_priority" {
 
 variable "alb_listener_rule_path_pattern" {
   type    = string
-  default = "/petclinic/*"
+  default = "/*"
 }
 
 variable "subnet_ids" {

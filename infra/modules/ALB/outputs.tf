@@ -16,3 +16,7 @@ output "zone_id" {
   description = "Canonical hosted zone ID of the Petclinic ALB."
   value       = aws_lb.petclinic_alb.zone_id
 }
+
+output "release_rule_arn" {
+  value = aws_lb_listener_rule.petclinic_alb_listener_rule.arn
+}

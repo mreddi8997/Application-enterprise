@@ -78,4 +78,9 @@ resource "aws_lb_listener_rule" "petclinic_alb_listener_rule" {
       values = [var.alb_listener_rule_path_pattern]
     }
   }
+
+  lifecycle {
+    # Jenkins controls the target-group weights for this rule after creation.
+    ignore_changes = [action]
+  }
 }
