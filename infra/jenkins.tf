@@ -89,7 +89,7 @@ resource "aws_iam_role_policy" "petclinic_jenkins" {
       },
       {
         Effect   = "Allow"
-        Action   = ["autoscaling:CreateAutoScalingGroup"]
+        Action   = ["autoscaling:CreateAutoScalingGroup", "autoscaling:CreateOrUpdateTags"]
         Resource = local.release_asgs
         Condition = {
           StringEquals = { "aws:RequestTag/PetclinicManagedRelease" = "jenkins" }
