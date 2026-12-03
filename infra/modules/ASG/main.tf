@@ -26,6 +26,20 @@ locals {
         content     = file("${path.module}/petclinic-db-env.py")
       },
       {
+        path        = "/usr/local/lib/petclinic-bootstrap.sh"
+        permissions = "0755"
+        content     = file("${path.module}/petclinic-bootstrap.sh")
+      },
+      {
+        path        = "/etc/petclinic/release.json"
+        permissions = "0644"
+        content = jsonencode({
+          bucket = var.release_bucket_name
+          prefix = var.release_artifact_prefix
+          region = var.aws_region
+        })
+      },
+      {
         path        = "/etc/systemd/system/petclinic.service.d/50-database.conf"
         permissions = "0644"
         content     = <<-EOT
@@ -38,8 +52,7 @@ locals {
       }
     ]
     runcmd = [
-      ["systemctl", "daemon-reload"],
-      ["systemctl", "restart", "--no-block", "petclinic.service"]
+      ["/usr/local/lib/petclinic-bootstrap.sh"]
     ]
   }
 }
@@ -56,8 +69,9 @@ resource "aws_launch_template" "petclinic_app" {
   }
 
   metadata_options {
-    http_endpoint = "enabled"
-    http_tokens   = "required"
+    http_endpoint          = "enabled"
+    http_tokens            = "required"
+    instance_metadata_tags = "enabled"
   }
 }
 
@@ -88,4 +102,12 @@ resource "aws_autoscaling_group" "petclinic_app_asg" {
 
 output "petclinic_app_asg_name" {
   value = aws_autoscaling_group.petclinic_app_asg.name
+}
+
+output "launch_template_arn" {
+  value = aws_launch_template.petclinic_app.arn
+}
+
+output "app_role_arn" {
+  value = aws_iam_role.petclinic.arn
 }

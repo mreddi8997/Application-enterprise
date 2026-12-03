@@ -7,6 +7,16 @@ output "autoscaling_group_name" {
   value = module.ASG.petclinic_app_asg_name
 }
 
+output "petclinic_release_rule_arn" {
+  description = "ALB rule whose forward weights are managed by the Jenkins release pipeline."
+  value       = module.alb.release_rule_arn
+}
+
+output "petclinic_jenkins_instance_profile" {
+  description = "Instance profile to associate with the Jenkins deployment agent."
+  value       = try(aws_iam_instance_profile.petclinic_jenkins[0].name, null)
+}
+
 output "rds_endpoint" {
   value = module.rds.db_instance_endpoint
 }
