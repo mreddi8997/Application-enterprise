@@ -4,9 +4,8 @@ locals {
   deployment_partition = data.aws_partition.current.partition
   deployment_account   = data.aws_caller_identity.current.account_id
   deployment_ec2       = "arn:${local.deployment_partition}:ec2:${var.aws_region}:${local.deployment_account}"
-  deployment_elb       = "arn:${local.deployment_partition}:elasticloadbalancing:${var.aws_region}:${local.deployment_account}"
-  release_asgs         = "arn:${local.deployment_partition}:autoscaling:${var.aws_region}:${local.deployment_account}:autoScalingGroup:*:autoScalingGroupName/petclinic-rel-*"
-  release_targetgroups = "${local.deployment_elb}:targetgroup/petclinic-rel-*/*"
+  release_asg          = "arn:${local.deployment_partition}:autoscaling:${var.aws_region}:${local.deployment_account}:autoScalingGroup:*:autoScalingGroupName/${module.ASG.petclinic_app_asg_name}"
+  release_alarm        = "arn:${local.deployment_partition}:cloudwatch:${var.aws_region}:${local.deployment_account}:alarm:${module.cloudwatch.release_alarm_name}"
 }
 
 resource "aws_iam_role" "petclinic_jenkins" {
@@ -39,13 +38,8 @@ resource "aws_iam_role_policy" "petclinic_jenkins" {
         Effect = "Allow"
         Action = [
           "autoscaling:DescribeAutoScalingGroups",
-          "cloudwatch:GetMetricData",
+          "autoscaling:DescribeInstanceRefreshes",
           "ec2:DescribeLaunchTemplateVersions",
-          "elasticloadbalancing:DescribeListeners",
-          "elasticloadbalancing:DescribeLoadBalancers",
-          "elasticloadbalancing:DescribeRules",
-          "elasticloadbalancing:DescribeTags",
-          "elasticloadbalancing:DescribeTargetGroups",
           "elasticloadbalancing:DescribeTargetHealth"
         ]
         Resource = "*"
@@ -57,51 +51,18 @@ resource "aws_iam_role_policy" "petclinic_jenkins" {
       },
       {
         Effect   = "Allow"
-        Action   = ["elasticloadbalancing:ModifyRule"]
-        Resource = module.alb.release_rule_arn
+        Action   = ["cloudwatch:DescribeAlarms"]
+        Resource = local.release_alarm
       },
       {
         Effect   = "Allow"
-        Action   = ["elasticloadbalancing:CreateTargetGroup"]
-        Resource = local.release_targetgroups
-        Condition = {
-          StringEquals = { "aws:RequestTag/PetclinicManagedRelease" = "jenkins" }
-        }
+        Action   = ["ec2:CreateLaunchTemplateVersion"]
+        Resource = module.ASG.launch_template_arn
       },
       {
         Effect   = "Allow"
-        Action   = ["elasticloadbalancing:AddTags"]
-        Resource = local.release_targetgroups
-        Condition = {
-          StringEquals = {
-            "elasticloadbalancing:CreateAction"      = "CreateTargetGroup"
-            "aws:RequestTag/PetclinicManagedRelease" = "jenkins"
-          }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["elasticloadbalancing:DeleteTargetGroup"]
-        Resource = local.release_targetgroups
-        Condition = {
-          StringEquals = { "aws:ResourceTag/PetclinicManagedRelease" = "jenkins" }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["autoscaling:CreateAutoScalingGroup", "autoscaling:CreateOrUpdateTags"]
-        Resource = local.release_asgs
-        Condition = {
-          StringEquals = { "aws:RequestTag/PetclinicManagedRelease" = "jenkins" }
-        }
-      },
-      {
-        Effect   = "Allow"
-        Action   = ["autoscaling:DeleteAutoScalingGroup"]
-        Resource = local.release_asgs
-        Condition = {
-          StringEquals = { "aws:ResourceTag/PetclinicManagedRelease" = "jenkins" }
-        }
+        Action   = ["autoscaling:StartInstanceRefresh"]
+        Resource = local.release_asg
       },
       {
         Effect = "Allow"

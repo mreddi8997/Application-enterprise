@@ -55,38 +55,20 @@ if ! command -v aws >/dev/null 2>&1; then
 fi
 export AWS_PAGER=''
 
-metadata='http://169.254.169.254/latest'
-token="$(curl --noproxy '*' -fsS --retry 3 --max-time 5 -X PUT \
-    -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' "$metadata/api/token")"
-
-metadata_get() {
-    curl --noproxy '*' -fsS --retry 3 --max-time 5 \
-        -H "X-aws-ec2-metadata-token: $token" "$metadata/meta-data/$1"
-}
-
-status="$(curl --noproxy '*' -sS --max-time 5 -o "$work/group" -w '%{http_code}' \
-    -H "X-aws-ec2-metadata-token: $token" "$metadata/meta-data/tags/instance/PetclinicReleaseGroup")"
-case "$status" in
-    404) release_group='' ;;
-    200) release_group="$(cat "$work/group")" ;;
-    *) echo "Could not read EC2 release metadata: HTTP $status" >&2; exit 1 ;;
-esac
-
-if [[ -n "$release_group" ]]; then
-    [[ "$release_group" =~ ^petclinic-rel-[0-9a-f]{12}$ ]]
-    release_key="$(metadata_get tags/instance/PetclinicReleaseKey)"
-    artifact_sha="$(metadata_get tags/instance/PetclinicReleaseSha256)"
-    instance_id="$(metadata_get instance-id)"
-    readarray -t release_config < <(python3 - <<'PY'
+release_settings="$(python3 - <<'PY'
 import json
 from pathlib import Path
+
 config = json.loads(Path("/etc/petclinic/release.json").read_text())
-for field in ("region", "bucket", "prefix"):
-    if not config[field]:
-        raise SystemExit(f"Missing Petclinic release configuration: {field}")
-    print(config[field])
+print("\n".join(config.get(field) or "" for field in
+                ("region", "bucket", "prefix", "artifact_key", "artifact_sha256")))
 PY
-    )
+)"
+readarray -t release_config <<< "$release_settings"
+release_key="${release_config[3]:-}"
+artifact_sha="${release_config[4]:-}"
+
+if [[ -n "$release_key" || -n "$artifact_sha" ]]; then
     region="${release_config[0]:?}"
     bucket="${release_config[1]:?}"
     prefix="${release_config[2]:?}"
@@ -97,23 +79,9 @@ PY
     chmod 0644 "$jar_temp"
     mv -f -- "$jar_temp" /opt/petclinic/app.jar
     jar_temp=''
+    install -d -m 0755 /var/lib/petclinic/releases
+    touch "/var/lib/petclinic/releases/$artifact_sha"
 fi
 
 systemctl daemon-reload
 systemctl restart petclinic.service
-
-if [[ -n "$release_group" ]]; then
-    for ((attempt = 1; attempt <= 60; attempt++)); do
-        code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 4 http://127.0.0.1:8080/vets.html || true)"
-        if [[ "$code" == 200 ]]; then
-            aws --region "$region" autoscaling complete-lifecycle-action \
-                --lifecycle-hook-name petclinic-release-ready \
-                --auto-scaling-group-name "$release_group" \
-                --lifecycle-action-result CONTINUE --instance-id "$instance_id"
-            exit 0
-        fi
-        sleep 4
-    done
-    echo 'The new Petclinic release failed the local database-backed probe' >&2
-    exit 1
-fi

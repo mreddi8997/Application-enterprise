@@ -41,14 +41,6 @@ data "aws_iam_policy_document" "petclinic" {
     }
   }
 
-  dynamic "statement" {
-    for_each = var.release_bucket_name == null ? [] : [var.release_bucket_name]
-
-    content {
-      actions   = ["autoscaling:CompleteLifecycleAction"]
-      resources = ["arn:${data.aws_partition.current.partition}:autoscaling:${var.aws_region}:${var.aws_account_id}:autoScalingGroup:*:autoScalingGroupName/petclinic-rel-*"]
-    }
-  }
 }
 
 resource "aws_iam_role_policy" "petclinic" {

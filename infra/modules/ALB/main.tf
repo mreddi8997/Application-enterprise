@@ -80,7 +80,7 @@ resource "aws_lb_listener_rule" "petclinic_alb_listener_rule" {
   }
 
   lifecycle {
-    # Jenkins controls the target-group weights for this rule after creation.
+    # Preserve the live forwarding action during infrastructure updates.
     ignore_changes = [action]
   }
 }
