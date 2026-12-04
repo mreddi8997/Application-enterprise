@@ -68,7 +68,9 @@ module "ASG" {
 module "cloudwatch" {
   source = "./modules/cloudwatch"
 
-  autoscaling_group_name = module.ASG.petclinic_app_asg_name
+  autoscaling_group_name   = module.ASG.petclinic_app_asg_name
+  load_balancer_arn_suffix = module.alb.load_balancer_arn_suffix
+  target_group_arn_suffix  = module.alb.target_group_arn_suffix
 }
 
 module "SG" {

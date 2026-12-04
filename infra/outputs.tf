@@ -8,13 +8,18 @@ output "autoscaling_group_name" {
 }
 
 output "petclinic_release_rule_arn" {
-  description = "ALB rule whose forward weights are managed by the Jenkins release pipeline."
+  description = "ARN of the Petclinic ALB listener rule."
   value       = module.alb.release_rule_arn
 }
 
 output "petclinic_jenkins_instance_profile" {
   description = "Instance profile to associate with the Jenkins deployment agent."
   value       = try(aws_iam_instance_profile.petclinic_jenkins[0].name, null)
+}
+
+output "petclinic_release_alarm_name" {
+  description = "CloudWatch alarm that triggers rollback during a Petclinic Instance Refresh."
+  value       = module.cloudwatch.release_alarm_name
 }
 
 output "rds_endpoint" {

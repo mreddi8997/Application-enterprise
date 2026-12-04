@@ -20,3 +20,11 @@ output "zone_id" {
 output "release_rule_arn" {
   value = aws_lb_listener_rule.petclinic_alb_listener_rule.arn
 }
+
+output "load_balancer_arn_suffix" {
+  value = aws_lb.petclinic_alb.arn_suffix
+}
+
+output "target_group_arn_suffix" {
+  value = aws_lb_target_group.petclinic_alb_target_group.arn_suffix
+}

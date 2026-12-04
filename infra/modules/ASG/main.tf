@@ -34,9 +34,11 @@ locals {
         path        = "/etc/petclinic/release.json"
         permissions = "0644"
         content = jsonencode({
-          bucket = var.release_bucket_name
-          prefix = var.release_artifact_prefix
-          region = var.aws_region
+          bucket          = var.release_bucket_name
+          prefix          = var.release_artifact_prefix
+          region          = var.aws_region
+          artifact_key    = null
+          artifact_sha256 = null
         })
       },
       {
@@ -62,7 +64,8 @@ resource "aws_launch_template" "petclinic_app" {
   image_id               = data.aws_ami.petclinic_lab.id
   instance_type          = var.instance_type
   vpc_security_group_ids = [var.petclinic_sg]
-  user_data              = base64encode("#cloud-config\n${yamlencode(local.cloud_config)}")
+  user_data              = base64encode("#cloud-config\n${jsonencode(local.cloud_config)}")
+  update_default_version = true
 
   iam_instance_profile {
     name = aws_iam_instance_profile.petclinic.name
@@ -76,16 +79,23 @@ resource "aws_launch_template" "petclinic_app" {
 }
 
 resource "aws_autoscaling_group" "petclinic_app_asg" {
-  name                = "petclinic_app_asg"
-  desired_capacity    = var.desired_capacity
-  max_size            = var.max_size
-  min_size            = var.min_size
-  vpc_zone_identifier = var.subnet_ids
-  target_group_arns   = var.target_group_arns
+  name                      = "petclinic_app_asg"
+  desired_capacity          = var.desired_capacity
+  max_size                  = var.max_size
+  min_size                  = var.min_size
+  vpc_zone_identifier       = var.subnet_ids
+  target_group_arns         = var.target_group_arns
+  health_check_type         = "ELB"
+  health_check_grace_period = 300
 
   launch_template {
     id      = aws_launch_template.petclinic_app.id
-    version = aws_launch_template.petclinic_app.latest_version
+    version = aws_launch_template.petclinic_app.default_version
+  }
+
+  lifecycle {
+    # Instance Refresh owns the ASG's active release version after creation.
+    ignore_changes = [launch_template[0].version]
   }
 
   tag {

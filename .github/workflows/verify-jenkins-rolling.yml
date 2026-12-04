@@ -1,0 +1,47 @@
+name: Verify Petclinic Jenkins release
+
+on:
+  pull_request:
+    paths:
+      - Jenkinsfile
+      - 'deploy/scripts/**'
+      - 'infra/**'
+      - '.github/workflows/verify-jenkins-rolling.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Check shell syntax and rolling release behavior
+        shell: bash
+        run: |
+          bash -n infra/modules/ASG/petclinic-bootstrap.sh
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          import subprocess
+
+          scripts = re.findall("sh '''(.*?)'''", Path("Jenkinsfile").read_text(), re.S)
+          assert len(scripts) == 3
+          for script in scripts:
+              subprocess.run(["bash", "-n"], input=script, text=True, check=True)
+          PY
+          python3 -m unittest discover -s deploy/scripts -p test_rolling_update.py -v
+
+  terraform:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd
+        with:
+          terraform_version: '1.10.0'
+      - name: Check Terraform formatting and validate
+        shell: bash
+        run: |
+          terraform fmt -check -recursive infra
+          terraform -chdir=infra init -backend=false -input=false -lockfile=readonly
+          terraform -chdir=infra validate
