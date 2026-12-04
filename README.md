@@ -1,3 +1,52 @@
+# Petclinic AWS Delivery Pipeline
+
+I built this project to demonstrate how a team can provision AWS infrastructure and release a Spring Boot application through separate CI/CD pipelines. I used the open-source Spring Petclinic application as the workload and focused on infrastructure, release automation, and troubleshooting. [Spring Petclinic upstream project](https://github.com/spring-projects/spring-petclinic)
+
+## Architecture
+
+```mermaid
+flowchart TB
+    Users["Application users"] --> ALB["Application Load Balancer"]
+    ALB --> App["Petclinic on EC2 Auto Scaling"]
+    App --> DB["Private RDS PostgreSQL"]
+    App --> Secrets["AWS Secrets Manager"]
+    S3["Private S3 release bucket"] --> App
+```
+
+| Pipeline | What it does |
+| --- | --- |
+| **Infrastructure** | The Petclinic GitHub Actions workflow calls a shared Terraform workflow using `workflow_call`. It generates a plan and applies the approved plan through a separate GitHub environment. |
+| **Application** | Jenkins runs on `jenkins-agent-01`, builds and tests the Maven JAR, archives it, and uses the same artifact for deployment. EC2 instances can fetch the release from S3 at startup. |
+
+## What I implemented
+
+- I reused shared Terraform modules for the VPC and RDS and wired them to the project's ALB, EC2 Auto Scaling, IAM, security groups, CloudWatch, and Secrets Manager resources. I configured an encrypted S3 backend with state locking. [Terraform configuration](infra/main.tf)
+- I connected the Petclinic caller to a reusable Terraform workflow in the Enterprise Mobility repository and pinned the workflow to a commit SHA. I set up separate AWS roles for plan and apply through GitHub OIDC and kept the apply step behind environment approval. [Caller workflow](.github/workflows/terraform-petclinic.yml) · [Shared Terraform workflow](https://github.com/mreddi8997/Enterprise-Mobility-Request-Portal/blob/b99b1dcf37c0614530baed7201bae88ffb4484a8/.github/workflows/terraform-dev-deploy.yml)
+- I saved the Terraform plan and its review JSON to private S3 storage. The apply job verifies the plan checksum before applying the saved plan. [Infrastructure runbook](infra/README.md)
+- I configured the Jenkins pipeline to build and test Petclinic on a self-hosted agent, archive the JAR, and use a versioned S3 artifact in the deployment stage. The blue-green stage on `main` checks the green targets before shifting 10% of traffic and can restore the previous routing when deployment checks fail. [Jenkinsfile](Jenkinsfile)
+- I configured the application startup to retrieve its PostgreSQL credentials from Secrets Manager. I added an AWS CLI bootstrap step so replacement EC2 instances have the dependency the service needs at startup. [Instance bootstrap](infra/modules/ASG/petclinic-bootstrap.sh)
+
+## Troubleshooting
+
+### 1. GitHub Actions could not resolve the reusable workflow
+
+GitHub rejected the Petclinic workflow before Terraform could start. I traced the error to the commit SHA in the caller's `uses` reference. I checked the target repository, the workflow file path, and whether that file existed at the pinned commit. The pin pointed to the wrong commit.
+
+I updated the reference to the commit that contained the shared `terraform-dev-deploy.yml` workflow, then reran the caller and verified that the Terraform plan job started. Keeping the workflow pinned gives me a specific revision to check and review when the shared pipeline changes. [Pinned workflow reference](.github/workflows/terraform-petclinic.yml)
+
+### 2. Petclinic failed to start on EC2
+
+I connected to the instance through AWS Systems Manager and checked `systemctl status petclinic.service` and the service journal with `journalctl -u petclinic.service`. The failure was in the systemd pre-start step that retrieves the database credentials. I checked `aws --version` and found the required AWS CLI was missing.
+
+I installed AWS CLI v2, restarted `petclinic.service`, and verified the application responded on port 8080 and the ALB target became healthy. I then added AWS CLI installation to the instance bootstrap to capture the fix for future launches. [Instance bootstrap](infra/modules/ASG/petclinic-bootstrap.sh)
+
+## Validation status
+
+I verified the application on the AWS development environment with a healthy ALB target. The Jenkins blue-green flow passed simulated promotion and rollback checks. I also prepared a rolling release that reuses the existing Auto Scaling group and uses a CloudWatch 5xx alarm for automatic rollback. The rolling implementation passed local tests and Terraform validation. Its first live rollout is pending. [Rolling deployment PR](https://github.com/mreddi8997/Application-enterprise/pull/7)
+
+<details>
+<summary>Upstream Spring Petclinic setup and license</summary>
+
 # Spring PetClinic Sample Application [![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/maven-build.yml)[![Build Status](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml/badge.svg)](https://github.com/spring-projects/spring-petclinic/actions/workflows/gradle-build.yml)
 
 [![Open in Gitpod](https://gitpod.io/button/open-in-gitpod.svg)](https://gitpod.io/#https://github.com/spring-projects/spring-petclinic) [![Open in GitHub Codespaces](https://github.com/codespaces/badge.svg)](https://github.com/codespaces/new?hide_repo_select=true&ref=main&repo=7517918)
@@ -179,3 +228,5 @@ For additional details, please refer to the blog post [Hello DCO, Goodbye CLA: S
 ## License
 
 The Spring PetClinic sample application is released under version 2.0 of the [Apache License](https://www.apache.org/licenses/LICENSE-2.0).
+
+</details>
