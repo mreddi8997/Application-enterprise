@@ -42,13 +42,25 @@ Each Petclinic plan saves `tfplan.json` beside `tfplan` under the same run ID, a
 1. Keep the existing values in `TERRAFORM_TFVARS_JSON` and set `release_bucket_name` to `petclinic-431445718171-us-east-2-an`. The default `release_artifact_prefix` is `petclinic/`. Plan and apply with **Petclinic Terraform**. Review the new default launch template version, the existing ASG's ELB health checks, the release alarm, and the Jenkins instance profile. The existing ASG starts the first refresh from its active numbered template version. If the artifact bucket uses a customer-managed KMS key, grant the Jenkins role encrypt access and the Petclinic instance role decrypt access.
 2. Verify the EC2 instance behind `jenkins-agent-01`. Associate the `petclinic_jenkins_instance_profile` Terraform output with that instance. With no existing profile, run `aws ec2 associate-iam-instance-profile --region us-east-2 --instance-id INSTANCE_ID --iam-instance-profile Name=PROFILE_NAME`. On the node, run `aws sts get-caller-identity` as the Jenkins agent user to verify the role in account `431445718171`. Install Bash, Git, JDK 21, Python 3.11 or later, and AWS CLI v2 on the agent. Use this deployment profile on an agent that runs trusted jobs.
 3. Create a Jenkins **Pipeline** job with **Pipeline script from SCM**. Use Git with `https://github.com/mreddi8997/Application-enterprise.git`, branch `*/main`, and script path `Jenkinsfile`. The Jenkinsfile selects the node label. The Maven stage follows the CodeBuild test selection and excludes the two database container integration suites.
-4. Run the job with `DEPLOY` unchecked first to verify checkout, tests, and the archived JAR. For a rolling release, select `DEPLOY` and keep `RELEASE_BUCKET` and `RELEASE_PREFIX` aligned with Terraform. Jenkins publishes the tested JAR to a unique S3 key and passes `release.json` to the rollout stage. The manifest records the bucket, key, SHA-256 checksum, and Git commit.
+4. Run the job with `DEPLOY` unchecked first to verify checkout, tests, and the archived JAR. Establish the rollback baseline below before the first rollout. For a rolling release, select `DEPLOY` and keep `RELEASE_BUCKET` and `RELEASE_PREFIX` aligned with Terraform. Jenkins publishes the tested JAR to a unique S3 key and passes `release.json` to the rollout stage. The manifest records the bucket, key, SHA-256 checksum, and Git commit.
 
 The deployment derives a new numbered launch template version from the Terraform default and pins the manifest to that version. Bootstrap verifies the JAR checksum before starting the service. Instance Refresh replaces instances on the existing ASG and uses its ALB target group for health checks. The refresh launches before terminating, uses 180 seconds of instance warmup, and monitors for another five minutes before it finishes.
 
 The `petclinic_release_alarm_name` output identifies the release alarm. It enters `ALARM` when the Petclinic target group returns at least one HTTP 5xx in two of three one-minute periods. Auto Scaling rolls back an active refresh when the alarm breaches or the refresh fails. Jenkins reports a rollback as a failed release. Follow the refresh ID in the Auto Scaling console if the Jenkins job reaches its timeout. Keep previous launch template versions and S3 artifacts for rollback.
 
 Terraform manages the default launch template. The ASG keeps the active numbered release selected by Instance Refresh across Terraform applies. After a refresh succeeds, a later alarm requires a new refresh using the previous numbered version.
+
+### Establish the first rollback baseline
+
+Auto Scaling rolls back using the launch template version saved on the ASG at the start of the refresh. The original Petclinic version `1` leaves out the AWS CLI bootstrap that was added manually to the live instance. After the Terraform apply, verify a numbered template version can launch the current application with the new bootstrap. Use the numbered Terraform default if its AMI contains the current JAR. If the running JAR was replaced after launch, use a version pinned to the known-good artifact instead.
+
+Set this validated version on the ASG before enabling deployment. Changing the launch template version alone applies it to future launches and leaves running instances in service. Use the actual template ID and version in this command.
+
+```sh
+aws autoscaling update-auto-scaling-group --region us-east-2 \
+  --auto-scaling-group-name petclinic_app_asg \
+  --launch-template LaunchTemplateId=lt-EXAMPLE,Version=2
+```
 
 ## Use a custom domain
 

@@ -175,6 +175,14 @@ def deploy(manifest_path):
     alarm_name = f"{name}-release-target-5xx"
     template = preflight(name, alarm_name)
     template_id = template["LaunchTemplateId"]
+    previous = only(aws("ec2", "describe-launch-template-versions", LaunchTemplateId=template_id,
+                        Versions=[template["Version"]])["LaunchTemplateVersions"], "rollback launch template version")
+    previous_bootstrap = base64.b64decode(previous["LaunchTemplateData"].get("UserData", ""), validate=True)
+    if b"/usr/local/lib/petclinic-bootstrap.sh" not in previous_bootstrap:
+        raise RuntimeError(
+            f"Launch template version {template['Version']} lacks the Petclinic bootstrap. "
+            "Establish the known-good rollback baseline from infra/README.md before refreshing."
+        )
     base = only(aws("ec2", "describe-launch-template-versions", LaunchTemplateId=template_id,
                     Versions=["$Default"])["LaunchTemplateVersions"], "Terraform default launch template version")
     user_data = release_user_data(base["LaunchTemplateData"].get("UserData", ""), release)

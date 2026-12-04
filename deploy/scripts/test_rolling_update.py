@@ -33,6 +33,7 @@ class RollingUpdateTest(unittest.TestCase):
         self.commit = "0" * 40
         self.calls = []
         self.alarm_state = "OK"
+        self.previous_has_bootstrap = True
         self.refresh_statuses = iter([None, "Pending", "InProgress", "Baking", "Successful"])
         for patcher in (
             patch.object(release_pipeline, "aws", side_effect=self.aws),
@@ -71,6 +72,11 @@ class RollingUpdateTest(unittest.TestCase):
                 status = next(self.refresh_statuses)
                 return {"InstanceRefreshes": [{"Status": status, "PercentageComplete": 100}] if status else []}
             case "describe-launch-template-versions":
+                if payload["Versions"] == ["1"]:
+                    previous = b"/usr/local/lib/petclinic-bootstrap.sh" if self.previous_has_bootstrap else b""
+                    return {"LaunchTemplateVersions": [{
+                        "VersionNumber": 1, "LaunchTemplateData": {"UserData": base64.b64encode(previous).decode()},
+                    }]}
                 config = {"write_files": [{
                     "path": release_pipeline.MANIFEST_PATH,
                     "content": json.dumps({
@@ -101,7 +107,8 @@ class RollingUpdateTest(unittest.TestCase):
         self.assertEqual(published["IfNoneMatch"], "*")
         self.assertEqual(published["Key"], release["key"])
         self.assertEqual(published["Metadata"]["sha256"], digest)
-        self.assertEqual(self.payload("describe-launch-template-versions")["Versions"], ["$Default"])
+        self.assertEqual([payload["Versions"] for _, operation, payload in self.calls
+                          if operation == "describe-launch-template-versions"], [["1"], ["$Default"]])
         request = self.payload("create-launch-template-version")
         self.assertEqual(request["SourceVersion"], "2")
         data = base64.b64decode(request["LaunchTemplateData"]["UserData"]).decode().split("\n", 1)[1]
@@ -133,3 +140,10 @@ class RollingUpdateTest(unittest.TestCase):
         self.refresh_statuses = iter(["InProgress", "RollbackInProgress", "RollbackSuccessful"])
         with self.assertRaisesRegex(RuntimeError, "rolled back .* version 1"):
             release_pipeline.deploy(self.manifest)
+
+    def test_legacy_rollback_template_blocks_refresh(self):
+        release_pipeline.publish(self.artifact, self.commit, self.manifest)
+        self.previous_has_bootstrap = False
+        with self.assertRaisesRegex(RuntimeError, "lacks the Petclinic bootstrap"):
+            release_pipeline.deploy(self.manifest)
+        self.assertNotIn("start-instance-refresh", [name for _, name, _ in self.calls])
