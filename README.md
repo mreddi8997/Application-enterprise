@@ -4,14 +4,11 @@ I built this project to demonstrate how a team can provision AWS infrastructure 
 
 ## Architecture
 
-```mermaid
-flowchart TB
-    Users["Application users"] --> ALB["Application Load Balancer"]
-    ALB --> App["Petclinic on EC2 Auto Scaling"]
-    App --> DB["Private RDS PostgreSQL"]
-    App --> Secrets["AWS Secrets Manager"]
-    S3["Private S3 release bucket"] --> App
-```
+[![Petclinic AWS architecture with Route 53, ALB, EC2 Auto Scaling, RDS PostgreSQL, Secrets Manager, KMS, S3, and CloudWatch across two Availability Zones](docs/petclinic-aws-architecture.svg)](docs/petclinic-aws-architecture.svg)
+
+The browser resolves the application hostname through an Amazon Route 53 alias and connects to the public ALB. The ALB forwards requests to Petclinic on EC2 in private application subnets. Petclinic retrieves database credentials from AWS Secrets Manager and connects to private RDS PostgreSQL. RDS storage is encrypted with AWS KMS, and Amazon CloudWatch collects database metrics. Terraform defines alarms for Auto Scaling CPU and ALB target 5xx errors. [Custom domain and TLS setup](infra/README.md#use-a-custom-domain)
+
+The diagram shows the high-availability layout across `us-east-2a` and `us-east-2b`. The dashed component boxes show the extra EC2 target and RDS standby for that configuration. The live dev environment currently has one EC2 target and Single-AZ RDS. [AWS Architecture Icons](https://aws.amazon.com/architecture/icons/)
 
 | Pipeline | What it does |
 | --- | --- |
@@ -23,7 +20,7 @@ flowchart TB
 - I reused shared Terraform modules for the VPC and RDS and wired them to the project's ALB, EC2 Auto Scaling, IAM, security groups, CloudWatch, and Secrets Manager resources. I configured an encrypted S3 backend with state locking. [Terraform configuration](infra/main.tf)
 - I connected the Petclinic caller to a reusable Terraform workflow in the Enterprise Mobility repository and pinned the workflow to a commit SHA. I set up separate AWS roles for plan and apply through GitHub OIDC and kept the apply step behind environment approval. [Caller workflow](.github/workflows/terraform-petclinic.yml) · [Shared Terraform workflow](https://github.com/mreddi8997/Enterprise-Mobility-Request-Portal/blob/b99b1dcf37c0614530baed7201bae88ffb4484a8/.github/workflows/terraform-dev-deploy.yml)
 - I saved the Terraform plan and its review JSON to private S3 storage. The apply job verifies the plan checksum before applying the saved plan. [Infrastructure runbook](infra/README.md)
-- I configured the Jenkins pipeline to build and test Petclinic on a self-hosted agent, archive the JAR, and use a versioned S3 artifact in the deployment stage. The blue-green stage on `main` checks the green targets before shifting 10% of traffic and can restore the previous routing when deployment checks fail. [Jenkinsfile](Jenkinsfile)
+- I configured the Jenkins pipeline to build and test Petclinic on a self-hosted agent, archive the JAR, and use a versioned S3 artifact in the deployment stage. The rolling stage passes the artifact's S3 key and SHA-256 checksum to an Instance Refresh on the existing Auto Scaling group. The release uses ALB health checks and a CloudWatch 5xx alarm for rollback. [Jenkinsfile](Jenkinsfile)
 - I configured the application startup to retrieve its PostgreSQL credentials from Secrets Manager. I added an AWS CLI bootstrap step so replacement EC2 instances have the dependency the service needs at startup. [Instance bootstrap](infra/modules/ASG/petclinic-bootstrap.sh)
 
 ## Troubleshooting
@@ -42,7 +39,7 @@ I installed AWS CLI v2, restarted `petclinic.service`, and verified the applicat
 
 ## Validation status
 
-I verified the application on the AWS development environment with a healthy ALB target. The Jenkins blue-green flow passed simulated promotion and rollback checks. I also prepared a rolling release that reuses the existing Auto Scaling group and uses a CloudWatch 5xx alarm for automatic rollback. The rolling implementation passed local tests and Terraform validation. Its first live rollout is pending. [Rolling deployment PR](https://github.com/mreddi8997/Application-enterprise/pull/7)
+I verified the application on the AWS development environment with a healthy ALB target. I tested the rolling artifact handoff, the alarm preflight, and rollback handling locally and validated the Terraform configuration. [Rolling deployment PR](https://github.com/mreddi8997/Application-enterprise/pull/7)
 
 <details>
 <summary>Upstream Spring Petclinic setup and license</summary>
